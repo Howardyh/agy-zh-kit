@@ -7,7 +7,6 @@
 <!-- AUTO_BADGES_START -->
 [![Antigravity](https://img.shields.io/badge/Antigravity-2.43.1-2563EB.svg)](./versions/history.json)
 [![Upstream](https://img.shields.io/badge/%E4%B8%8A%E6%B8%B8%E8%AF%8D%E5%85%B8-v1.25.6-10B981.svg)](https://github.com/QingniaoDawn/Antigravity-YiJianHanHua)
-[![Plugin](https://img.shields.io/badge/Plugin-v2.0.0%20%C2%B7%200%20Token-8B5CF6.svg)](./plugin.json)
 [![Topbar Guard](https://img.shields.io/badge/%E9%A1%B6%E6%A0%8F%E8%83%B6%E5%9B%8A%E9%98%B2%E8%AF%AF%E7%BF%BB-%E5%B7%B2%E5%90%AF%E7%94%A8-0EA5E9.svg)](#%E8%A7%A3%E5%86%B3%E4%BB%80%E4%B9%88%E7%97%9B%E7%82%B9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-18181B.svg)](./LICENSE)
 <!-- AUTO_BADGES_END -->
@@ -69,7 +68,7 @@
 <!-- AUTO_VERSION_TABLE_START -->
 | 客户端版本 | 适配日期 | 原版 `app.asar` 大小 | 原版 SHA-256（前 16 位） | 上游汉化版本 | 更新说明 |
 | :--- | :--- | ---: | :--- | :--- | :--- |
-| **`2.43.1`** | 2026-12-24 | 8,688,903 B | `8F9BC53C9069BB8D` | `v1.25.6` | 升级为 v2.0.0 原生设置区块与更新自愈插件（0 Token 常驻），完成 2.43.1 汉化与顶栏防误翻校验 |
+| **`2.43.1`** | 2026-12-24 | 8,688,903 B | `8F9BC53C9069BB8D` | `v1.25.6` | 升级为 v2.0.0 原生设置页区块与更新自愈插件（0 Token 常驻），含顶栏按需恢复胶囊、脱离 Job Object 重启替换与 PAC 代理兼容 |
 | **`2.43.0`** | 2026-12-23 | 8,688,903 B | `817D08C3DDAF271B` | `v1.25.6` | 适配 Antigravity 2.43.0：826 个打包文件校验通过，20 个改动 JS 语法校验通过，原生菜单零漏翻 |
 | **`2.42.0`** | 2026-12-18 | 8,260,069 B | `BBF8E02CFD449CE2` | `v1.25.6` | 适配 Antigravity 2.42.0：同步上游 v1.25.6（词典 1.26.5 / 引擎 1.15.6），修复模型菜单思考强度与编排器提示混排 |
 | **`2.41.1`** | 2026-12-15 | 7,675,748 B | `E9B27E4583B0809D` | `v1.24.0` | 适配 Antigravity 2.41.1：816 个打包文件逐字节校验通过，378 个外置 unpacked 引用完整保留，原生菜单零漏翻 |

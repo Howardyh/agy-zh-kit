@@ -7,7 +7,7 @@
 - **对应客户端**：Google Antigravity `2.43.1`（原版 `app.asar` 大小 `8,688,903` B）
 - **原版 SHA-256**：`8F9BC53C9069BB8D97568F45016224E7E7B937028272543BD6F58C816E7703D2`
 - **上游汉化引擎**：`QingniaoDawn/Antigravity-YiJianHanHua` `v1.25.6`
-- **说明**：适配 Antigravity 2.43.1：826 个打包文件校验通过，378 个外置引用完整保留，内置 swarm 插件已核验为汉化兼容状态，并上线公开仓库与 Zero-PII 自动同步
+- **说明**：升级为 v2.0.0 原生设置页区块与更新自愈插件（0 Token 常驻），含顶栏按需恢复胶囊、脱离 Job Object 重启替换与 PAC 代理兼容
 
 ## v2.43.0 (2026-12-23)
 - **对应客户端**：Google Antigravity `2.43.0`（原版 `app.asar` 大小 `8,688,903` B）
