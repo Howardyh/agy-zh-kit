@@ -1,0 +1,14 @@
+{
+  "name": "agy-zh-kit",
+  "displayName": "AGY 简体中文重汉化与热更新",
+  "version": "2.0.0",
+  "description": "Google Antigravity 简体中文自适应重汉化与顶栏胶囊兼容插件：在设置页提供一键重汉化/还原区块，并在官方更新后自动预构建引导 1 秒恢复中文。",
+  "license": "MIT",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Howardyh",
+    "url": "https://github.com/Howardyh"
+  },
+  "homepage": "https://github.com/Howardyh/agy-zh-kit",
+  "repository": "https://github.com/Howardyh/agy-zh-kit"
+}

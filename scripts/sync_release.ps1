@@ -230,7 +230,7 @@ if (-not $SkipRelease) {
     if (Test-Path $kitZip) { Remove-Item -Force $kitZip }
     New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 
-    foreach ($item in @('README.md', 'CHANGELOG.md', 'LICENSE', '一键汉化与更新.bat', '一键还原原版.bat', 'assets', 'config', 'scripts', 'tests', 'versions')) {
+    foreach ($item in @('plugin.json', 'mcp_config.json', 'README.md', 'CHANGELOG.md', 'LICENSE', '一键汉化与更新.bat', '一键还原原版.bat', 'assets', 'config', 'scripts', 'server', 'tests', 'versions')) {
         $src = Join-Path $RepoRoot $item
         if (Test-Path $src) {
             Copy-Item -Recurse -Force $src (Join-Path $stageDir $item)

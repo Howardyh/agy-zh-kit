@@ -13,7 +13,12 @@ try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catc
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($RuntimeDir)) {
-    $RuntimeDir = Join-Path $RepoRoot '_runtime'
+    $legacyRuntime = Join-Path $env:USERPROFILE '.gemini\antigravity_zh_2352'
+    if ((Test-Path (Join-Path $legacyRuntime 'localize.py')) -and (Test-Path (Join-Path $legacyRuntime 'zh_data.json'))) {
+        $RuntimeDir = $legacyRuntime
+    } else {
+        $RuntimeDir = Join-Path $RepoRoot '_runtime'
+    }
 }
 if ([string]::IsNullOrWhiteSpace($InstallDir)) {
     $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\antigravity'
