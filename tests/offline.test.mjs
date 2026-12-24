@@ -58,7 +58,7 @@ function testUiInjectorScript() {
     autoSyncGithub: true,
     maintainerMode: true,
   };
-  const script = buildInjectedUiScript('2.0.0-ui1', state);
+  const script = buildInjectedUiScript('2.0.0-ui6', state);
   assert.doesNotThrow(() => new Function(script));
   for (const token of [
     'agy-zh-kit-settings-section',
@@ -71,6 +71,10 @@ function testUiInjectorScript() {
     'check_upstream',
     'set_auto_mode',
     'sync_github_now',
+    '.agy-zh-btn:not(.agy-zh-btn-primary):not(.agy-zh-btn-danger):hover:not(:disabled)',
+    '.agy-zh-btn.agy-zh-btn-primary:hover:not(:disabled)',
+    '#1d4ed8',
+    '独立代理已关联',
   ]) {
     assert.ok(script.includes(token), `注入脚本缺少标记: ${token}`);
   }
@@ -102,6 +106,28 @@ function testRelaunchScript() {
   });
   assert.ok(restorePs.includes('.agyzhbak'), 'restore_en 脚本应还原内置插件 .agyzhbak');
   assert.ok(restorePs.includes('CloseMainWindow'));
+
+  const proxyPs = buildRelaunchPowerShellScript({
+    mode: 'apply_zh',
+    targetExePath: 'C:\\Example\\Antigravity.exe',
+    targetAsarPath: 'C:\\Example\\resources\\app.asar',
+    patchedAsarPath: 'C:\\Example\\app.asar.patched',
+    backupAsarPath: 'C:\\Example\\app.asar.bak',
+    expectedPatchedSha256: 'ABCD1234',
+    installDir: 'C:\\Example',
+    proxyLauncher: {
+      detected: true,
+      kind: 'shortcut_target',
+      label: 'Antigravity (Proxy)',
+      lnkPath: 'C:\\Mock\\Antigravity-Proxy.lnk',
+      targetPath: 'C:\\Windows\\System32\\wscript.exe',
+      arguments: '//NoLogo "C:\\Mock\\Proxy.vbs"',
+      workingDirectory: 'C:\\Mock',
+    },
+  });
+  assert.ok(proxyPs.includes('language_server*'), '重拉脚本应排空 language_server 进程');
+  assert.ok(proxyPs.includes("//NoLogo \"C:\\Mock\\Proxy.vbs\""), '重拉脚本应保留独立代理包装器参数');
+  assert.ok(!proxyPs.includes('Proxy.vbs" --remote-debugging-port=0'), '严禁向 .vbs 包装器拼接调试端口参数');
   console.log('[PASS] relauncher-win apply_zh & restore_en script generation');
 }
 

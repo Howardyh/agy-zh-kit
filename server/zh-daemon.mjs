@@ -23,7 +23,7 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dispatchDetachedWindowsRelaunch } from './relauncher-win.mjs';
+import { detectWindowsProxyLauncher, dispatchDetachedWindowsRelaunch } from './relauncher-win.mjs';
 import { buildInjectedUiScript } from './ui-injector.mjs';
 
 const SERVER_DIR = dirname(fileURLToPath(import.meta.url));
@@ -368,7 +368,7 @@ function holdsLease() {
 
 export async function startZhDaemon() {
   const pluginVersion = readPluginVersion();
-  const bundleVersion = `${pluginVersion}-ui5`;
+  const bundleVersion = `${pluginVersion}-ui6`;
   const settings = loadSettings();
   const maintainerRepo = resolveMaintainerRepoDir();
   const paths = resolveInstallPaths();
@@ -389,7 +389,32 @@ export async function startZhDaemon() {
   let cachedAsarSha = '';
   let cachedReportMtime = -1;
   let cachedReport = null;
+  let cachedProxyLauncher = { detected: false };
+  let lastProxyProbeAt = 0;
+  let proxyProbePromise = null;
+  const PROXY_PROBE_TTL_MS = 30_000;
   const handledSeqs = new Set();
+
+  function refreshProxyLauncher({ force = false } = {}) {
+    if (proxyProbePromise) return proxyProbePromise;
+    if (!force && lastProxyProbeAt > 0 && Date.now() - lastProxyProbeAt < PROXY_PROBE_TTL_MS) {
+      return Promise.resolve(cachedProxyLauncher);
+    }
+    proxyProbePromise = detectWindowsProxyLauncher({ psExe })
+      .then((res) => {
+        cachedProxyLauncher = res?.detected ? res : { detected: false };
+        lastProxyProbeAt = Date.now();
+        return cachedProxyLauncher;
+      })
+      .catch(() => {
+        lastProxyProbeAt = Date.now();
+        return cachedProxyLauncher;
+      })
+      .finally(() => {
+        proxyProbePromise = null;
+      });
+    return proxyProbePromise;
+  }
 
   const sessions = new Map(); // wsUrl -> { ws, seq, pending, ready }
 
@@ -458,6 +483,8 @@ export async function startZhDaemon() {
       autoMode: settings.autoMode,
       autoSyncGithub: settings.autoSyncGithub,
       maintainerMode: Boolean(maintainerRepo),
+      hasProxyLauncher: Boolean(cachedProxyLauncher?.detected),
+      proxyLauncherLabel: cachedProxyLauncher?.detected ? String(cachedProxyLauncher.label || '独立代理') : '',
     };
   }
 
@@ -567,9 +594,12 @@ export async function startZhDaemon() {
       broadcastState();
       return;
     }
+    const proxyLauncher = await refreshProxyLauncher({ force: true });
     busy = true;
-    busyLabel = '正在重启并应用中文...';
-    statusMessage = '即将温和关闭窗口并原子替换 app.asar...';
+    busyLabel = proxyLauncher?.detected ? '正在重启并通过独立代理应用中文...' : '正在重启并应用中文...';
+    statusMessage = proxyLauncher?.detected
+      ? '即将温和关闭窗口、替换主包并通过独立代理重启...'
+      : '即将温和关闭窗口并原子替换 app.asar...';
     broadcastState();
 
     const dispatch = await dispatchDetachedWindowsRelaunch({
@@ -582,6 +612,7 @@ export async function startZhDaemon() {
       runtimeDir,
       pythonExe: resolvePythonExe(),
       installDir: paths.installDir,
+      proxyLauncher,
     });
     if (!dispatch.ok) {
       busy = false;
@@ -599,9 +630,12 @@ export async function startZhDaemon() {
       broadcastState();
       return;
     }
+    const proxyLauncher = await refreshProxyLauncher({ force: true });
     busy = true;
-    busyLabel = '正在还原官方英文原版...';
-    statusMessage = '即将温和关闭窗口并还原 app.asar...';
+    busyLabel = proxyLauncher?.detected ? '正在还原并通过独立代理重启...' : '正在还原官方英文原版...';
+    statusMessage = proxyLauncher?.detected
+      ? '即将温和关闭窗口、还原主包并通过独立代理重启...'
+      : '即将温和关闭窗口并还原 app.asar...';
     broadcastState();
 
     const expectedBakSha = st.backupSha256 || sha256FileUpper(st.backupPath);
@@ -612,6 +646,7 @@ export async function startZhDaemon() {
       backupAsarPath: st.backupPath,
       expectedBackupSha256: expectedBakSha,
       installDir: paths.installDir,
+      proxyLauncher,
     });
     if (!dispatch.ok) {
       busy = false;
@@ -724,7 +759,8 @@ export async function startZhDaemon() {
     if (!st.appVersion || settings.promptedUnlocalizedVers[st.appVersion]) return;
     settings.promptedUnlocalizedVers[st.appVersion] = Date.now();
     saveSettings(settings);
-    const msg = `检测到 Antigravity 已更新至 ${st.appVersion}（当前为英文原版且缺少调试端口）。\n\n简体中文汉化包已自动预构建并校验通过，是否立即重启恢复中文与顶栏胶囊？`;
+    const proxyTip = st.hasProxyLauncher ? '（重启时将自动通过独立代理打开）' : '';
+    const msg = `检测到 Antigravity 已更新至 ${st.appVersion}（当前为英文原版且缺少调试端口）。\n\n简体中文汉化包已自动预构建并校验通过，是否立即重启恢复中文与顶栏胶囊？${proxyTip}`;
     const psCmd = `Add-Type -AssemblyName System.Windows.Forms; $r = [System.Windows.Forms.MessageBox]::Show('${msg.replace(/'/g, "''")}', 'AGY 简体中文热更新', 'YesNo', 'Information', 'Button1', 'DefaultDesktopOnly'); Write-Output $r`;
     const res = await runExecFileAsync(psExe, ['-NoProfile', '-Command', psCmd], 120_000);
     if (res.ok && res.stdout.trim().endsWith('Yes')) {
@@ -787,6 +823,7 @@ export async function startZhDaemon() {
     tickInFlight = true;
     try {
       if (!(await tryAcquireOrRenewLease(bundleVersion))) return;
+      void refreshProxyLauncher();
       const pages = await listMainPages();
       const aliveUrls = new Set(pages.map((p) => p.webSocketDebuggerUrl));
       for (const [url, sess] of sessions.entries()) {
@@ -909,6 +946,7 @@ export async function startZhDaemon() {
   process.on('SIGTERM', () => void shutdown({ disposeUi: true }));
   process.on('SIGINT', () => void shutdown({ disposeUi: true }));
 
+  void refreshProxyLauncher({ force: true });
   void tick();
   const pollTimer = setInterval(() => void tick(), POLL_INTERVAL_MS);
 }

@@ -71,18 +71,46 @@ function injectedClient(bundleVersion, initialState) {
           background: transparent; color: var(--foreground, inherit);
           transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
         }
-        #${SECTION_ID} .agy-zh-btn:hover:not(:disabled) {
+        #${SECTION_ID} .agy-zh-btn:not(.agy-zh-btn-primary):not(.agy-zh-btn-danger):hover:not(:disabled) {
           background: var(--secondary, color-mix(in srgb, currentColor 8%, transparent));
+          border-color: color-mix(in srgb, currentColor 24%, transparent);
         }
         #${SECTION_ID} .agy-zh-btn:disabled { opacity: 0.55; cursor: default; }
-        #${SECTION_ID} .agy-zh-btn-primary {
-          background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff);
-          border-color: transparent;
+        #${SECTION_ID} .agy-zh-btn.agy-zh-btn-primary {
+          background-color: #2563eb;
+          background-image: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+          color: #ffffff !important;
+          font-weight: 600;
+          border: 1px solid #1d4ed8;
+          box-shadow: 0 1px 2px rgb(37 99 235 / 0.22), inset 0 1px 0 rgb(255 255 255 / 0.18);
+          transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 100ms ease;
         }
-        #${SECTION_ID} .agy-zh-btn-primary:hover:not(:disabled) { opacity: 0.92; filter: brightness(1.04); }
-        #${SECTION_ID} .agy-zh-btn-danger {
-          color: #dc2626; border-color: color-mix(in srgb, #dc2626 38%, transparent);
-          background: color-mix(in srgb, #dc2626 8%, transparent);
+        #${SECTION_ID} .agy-zh-btn.agy-zh-btn-primary:hover:not(:disabled) {
+          background-color: #1d4ed8;
+          background-image: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+          color: #ffffff !important;
+          border-color: #1e40af;
+          box-shadow: 0 3px 10px rgb(37 99 235 / 0.36), inset 0 1px 0 rgb(255 255 255 / 0.22);
+          transform: translateY(-0.5px);
+        }
+        #${SECTION_ID} .agy-zh-btn.agy-zh-btn-primary:active:not(:disabled) {
+          background-color: #1e40af;
+          background-image: none;
+          color: #ffffff !important;
+          border-color: #1e3a8a;
+          box-shadow: 0 1px 2px rgb(30 64 175 / 0.28);
+          transform: translateY(0.5px);
+        }
+        #${SECTION_ID} .agy-zh-btn.agy-zh-btn-danger {
+          color: #dc2626;
+          border-color: color-mix(in srgb, #dc2626 42%, transparent);
+          background-color: color-mix(in srgb, #dc2626 8%, transparent);
+        }
+        #${SECTION_ID} .agy-zh-btn.agy-zh-btn-danger:hover:not(:disabled) {
+          background-color: #dc2626;
+          color: #ffffff !important;
+          border-color: #b91c1c;
+          box-shadow: 0 2px 8px rgb(220 38 38 / 0.30);
         }
         #${SECTION_ID} .agy-zh-badge {
           display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;
@@ -138,7 +166,8 @@ function injectedClient(bundleVersion, initialState) {
           #${SECTION_ID} .agy-zh-badge-ok { color: #34d399; }
           #${SECTION_ID} .agy-zh-badge-warn { color: #fbbf24; }
           #${SECTION_ID} .agy-zh-badge-info { color: #60a5fa; }
-          #${SECTION_ID} .agy-zh-btn-danger { color: #f87171; border-color: color-mix(in srgb, #f87171 42%, transparent); }
+          #${SECTION_ID} .agy-zh-btn.agy-zh-btn-danger { color: #f87171; border-color: color-mix(in srgb, #f87171 42%, transparent); }
+          #${SECTION_ID} .agy-zh-btn.agy-zh-btn-danger:hover:not(:disabled) { background-color: #dc2626; color: #ffffff !important; border-color: #b91c1c; }
         }
       `;
       (document.head || document.documentElement).appendChild(st);
@@ -297,19 +326,27 @@ function injectedClient(bundleVersion, initialState) {
       if (d.upstreamTag) parts.push(`词典 ${d.upstreamTag}`);
       if (d.origShaShort) parts.push(`原包 ${d.origShaShort}`);
       if (d.hasBackup) parts.push('已备份可还原');
+      if (d.hasProxyLauncher) parts.push('独立代理已关联');
       let line = parts.join(' · ') || '正在读取本地状态...';
       if (d.statusMessage) line += ` — ${d.statusMessage}`;
       if (desc) desc.textContent = line;
 
+      const relaunchTip = d.hasProxyLauncher
+        ? '重启时将自动通过独立代理打开（保留调试端口）'
+        : '重启时将自动保留调试端口';
       const isLocked = Boolean(d.busy || d.building);
       if (repatchBtn) {
         repatchBtn.disabled = isLocked;
         repatchBtn.className = d.isLocalized ? 'agy-zh-btn' : 'agy-zh-btn agy-zh-btn-primary';
-        repatchBtn.textContent = d.building
-          ? '正在构建...'
-          : d.isLocalized
-            ? '重新构建并重启'
-            : '⚡ 一键重汉化并重启';
+        repatchBtn.title = relaunchTip;
+        if (d.building) {
+          repatchBtn.textContent = '正在构建...';
+        } else if (d.isLocalized) {
+          repatchBtn.textContent = '重新构建并重启';
+        } else {
+          repatchBtn.innerHTML =
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="flex-shrink:0;"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></svg><span>一键重汉化并重启</span>';
+        }
       }
       if (checkBtn) {
         checkBtn.disabled = isLocked || Boolean(d.checkingUpstream);
@@ -319,6 +356,7 @@ function injectedClient(bundleVersion, initialState) {
         const confirming = state.restoreConfirmUntil > Date.now();
         restoreBtn.disabled = isLocked || !d.hasBackup || !d.isLocalized;
         restoreBtn.className = confirming ? 'agy-zh-btn agy-zh-btn-danger' : 'agy-zh-btn';
+        restoreBtn.title = relaunchTip;
         restoreBtn.textContent = confirming ? '确认还原并重启?' : '还原英文';
       }
 
@@ -387,23 +425,31 @@ function injectedClient(bundleVersion, initialState) {
           .wrap {
             display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px 0 9px;
             border-radius: 10px; white-space: nowrap; cursor: pointer;
-            background: color-mix(in srgb, #f59e0b 14%, transparent);
-            color: #b45309;
-            border: 1px solid color-mix(in srgb, #f59e0b 32%, transparent);
+            background: #fffbeb;
+            color: #92400e;
+            border: 1px solid #d97706;
             transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 150ms ease;
           }
           .wrap:hover {
-            background: color-mix(in srgb, #f59e0b 22%, transparent);
-            border-color: color-mix(in srgb, #f59e0b 48%, transparent);
+            background: #fef3c7;
+            border-color: #b45309;
           }
           .wrap.is-building {
             background: color-mix(in srgb, #2563eb 11%, transparent);
             color: #1d4ed8;
-            border-color: color-mix(in srgb, #2563eb 28%, transparent);
+            border-color: color-mix(in srgb, #2563eb 34%, transparent);
             cursor: default;
           }
           @media (prefers-color-scheme: dark) {
-            .wrap { color: #fcd34d; background: color-mix(in srgb, #f59e0b 20%, transparent); }
+            .wrap {
+              color: #fde68a;
+              background: color-mix(in srgb, #f59e0b 24%, transparent);
+              border-color: color-mix(in srgb, #fbbf24 55%, transparent);
+            }
+            .wrap:hover {
+              background: color-mix(in srgb, #f59e0b 32%, transparent);
+              border-color: color-mix(in srgb, #fbbf24 72%, transparent);
+            }
             .wrap.is-building { color: #93c5fd; background: color-mix(in srgb, #3b82f6 18%, transparent); }
           }
           .main-btn {

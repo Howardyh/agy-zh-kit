@@ -20,6 +20,130 @@ function resolvePowerShellExe() {
   return existsSync(cand) ? cand : 'powershell.exe';
 }
 
+const DETECT_PROXY_LAUNCHER_PS = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$ErrorActionPreference = 'SilentlyContinue'
+$wsh = New-Object -ComObject WScript.Shell
+$roots = @(
+    @{ Path = [Environment]::GetFolderPath('Programs'); Rank = 1 },
+    @{ Path = [Environment]::GetFolderPath('Desktop'); Rank = 2 },
+    @{ Path = [Environment]::GetFolderPath('CommonPrograms'); Rank = 3 },
+    @{ Path = [Environment]::GetFolderPath('CommonDesktopDirectory'); Rank = 4 }
+)
+$candidates = @()
+foreach ($root in $roots) {
+    $dir = [string]$root.Path
+    if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { continue }
+    $lnks = @()
+    $lnks += Get-ChildItem -LiteralPath $dir -Filter '*Antigravity*.lnk' -File -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+        $lnks += Get-ChildItem -LiteralPath $_.FullName -Filter '*Antigravity*.lnk' -File -ErrorAction SilentlyContinue
+    }
+    foreach ($lnk in $lnks) {
+        $baseName = $lnk.BaseName
+        if ($baseName -notmatch '(独立代理|代理|proxy)') { continue }
+        if ($baseName -match '(uninstall|卸载)') { continue }
+        $sc = $wsh.CreateShortcut($lnk.FullName)
+        $target = ([string]$sc.TargetPath).Trim()
+        $args = ([string]$sc.Arguments).Trim()
+        $wd = ([string]$sc.WorkingDirectory).Trim()
+        $hasValidTarget = $false
+        if ($target -and (Test-Path -LiteralPath $target)) {
+            $hasValidTarget = $true
+            $scriptMatches = [regex]::Matches($args, '"([^"]+\\.(?:vbs|ps1|bat|cmd))"')
+            foreach ($m in $scriptMatches) {
+                $sp = $m.Groups[1].Value
+                if ($sp -and -not (Test-Path -LiteralPath $sp)) {
+                    $hasValidTarget = $false
+                }
+            }
+        }
+        $candidates += [PSCustomObject]@{
+            Kind             = if ($hasValidTarget) { 'shortcut_target' } else { 'shortcut_shell' }
+            Priority         = if ($hasValidTarget) { 0 } else { 10 }
+            RootRank         = [int]$root.Rank
+            Label            = $baseName
+            LnkPath          = $lnk.FullName
+            TargetPath       = if ($hasValidTarget) { $target } else { '' }
+            Arguments        = if ($hasValidTarget) { $args } else { '' }
+            WorkingDirectory = if ($hasValidTarget) { $wd } else { '' }
+        }
+    }
+}
+$best = $candidates | Sort-Object Priority, RootRank, LnkPath | Select-Object -First 1
+if ($best) {
+    @{
+        detected         = $true
+        kind             = $best.Kind
+        label            = $best.Label
+        lnkPath          = $best.LnkPath
+        targetPath       = $best.TargetPath
+        arguments        = $best.Arguments
+        workingDirectory = $best.WorkingDirectory
+    } | ConvertTo-Json -Compress
+} else {
+    '{"detected":false}'
+}
+`.trim();
+
+export async function detectWindowsProxyLauncher({
+  psExe = resolvePowerShellExe(),
+  env = process.env,
+} = {}) {
+  if (process.platform !== 'win32') return { detected: false };
+  try {
+    const out = await runExecFile(
+      psExe,
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', DETECT_PROXY_LAUNCHER_PS],
+      { env, timeoutMs: 8_000 },
+    );
+    const jsonLine = String(out || '')
+      .trim()
+      .split(/\r?\n/)
+      .reverse()
+      .find((line) => line.trim().startsWith('{'));
+    if (jsonLine) {
+      const parsed = JSON.parse(jsonLine);
+      if (parsed?.detected) {
+        return {
+          detected: true,
+          kind: String(parsed.kind || 'shortcut_shell'),
+          label: String(parsed.label || '独立代理'),
+          lnkPath: String(parsed.lnkPath || ''),
+          targetPath: String(parsed.targetPath || ''),
+          arguments: String(parsed.arguments || ''),
+          workingDirectory: String(parsed.workingDirectory || ''),
+          proxyEnv: null,
+        };
+      }
+    }
+  } catch {
+    // 扫描异常时继续回退环境变量探测
+  }
+  const httpProxy = String(env.HTTP_PROXY || env.http_proxy || '').trim();
+  const httpsProxy = String(env.HTTPS_PROXY || env.https_proxy || '').trim();
+  const allProxy = String(env.ALL_PROXY || env.all_proxy || '').trim();
+  const noProxy = String(env.NO_PROXY || env.no_proxy || '').trim();
+  if (httpProxy || httpsProxy || allProxy) {
+    return {
+      detected: true,
+      kind: 'env_proxy',
+      label: '环境变量代理',
+      lnkPath: '',
+      targetPath: '',
+      arguments: '',
+      workingDirectory: '',
+      proxyEnv: {
+        HTTP_PROXY: httpProxy,
+        HTTPS_PROXY: httpsProxy,
+        ALL_PROXY: allProxy,
+        NO_PROXY: noProxy,
+      },
+    };
+  }
+  return { detected: false };
+}
+
 export function buildRelaunchPowerShellScript({
   mode = 'apply_zh',
   targetExePath,
@@ -31,6 +155,7 @@ export function buildRelaunchPowerShellScript({
   runtimeDir = '',
   pythonExe = '',
   installDir = '',
+  proxyLauncher = null,
   debugPortFlag = '--remote-debugging-port=0',
   waitExitTimeoutMs = 20_000,
 }) {
@@ -41,6 +166,15 @@ export function buildRelaunchPowerShellScript({
     .trim()
     .toUpperCase();
   const maxLoops = Math.max(10, Math.ceil(waitExitTimeoutMs / 250));
+  const proxyKind = proxyLauncher?.detected ? String(proxyLauncher.kind || '') : '';
+  const proxyLnkPath = proxyLauncher?.detected ? String(proxyLauncher.lnkPath || '') : '';
+  const proxyTargetPath = proxyLauncher?.detected ? String(proxyLauncher.targetPath || '') : '';
+  const proxyArgs = proxyLauncher?.detected ? String(proxyLauncher.arguments || '') : '';
+  const proxyWorkDir = proxyLauncher?.detected ? String(proxyLauncher.workingDirectory || '') : '';
+  const proxyEnvHttp = proxyLauncher?.proxyEnv?.HTTP_PROXY || '';
+  const proxyEnvHttps = proxyLauncher?.proxyEnv?.HTTPS_PROXY || '';
+  const proxyEnvAll = proxyLauncher?.proxyEnv?.ALL_PROXY || '';
+  const proxyEnvNo = proxyLauncher?.proxyEnv?.NO_PROXY || '';
 
   return `
 $ErrorActionPreference = 'Stop'
@@ -59,6 +193,15 @@ $runtimeDir = ${psQuote(runtimeDir)}
 $pythonExe = ${psQuote(pythonExe)}
 $installDir = ${psQuote(installDir)}
 $debugArg = ${psQuote(debugPortFlag)}
+$proxyKind = ${psQuote(proxyKind)}
+$proxyLnkPath = ${psQuote(proxyLnkPath)}
+$proxyTargetPath = ${psQuote(proxyTargetPath)}
+$proxyArgs = ${psQuote(proxyArgs)}
+$proxyWorkDir = ${psQuote(proxyWorkDir)}
+$proxyEnvHttp = ${psQuote(proxyEnvHttp)}
+$proxyEnvHttps = ${psQuote(proxyEnvHttps)}
+$proxyEnvAll = ${psQuote(proxyEnvAll)}
+$proxyEnvNo = ${psQuote(proxyEnvNo)}
 
 function Show-Alert([string]$Text, [string]$Title = 'AGY ZH Kit') {
     try {
@@ -77,30 +220,81 @@ function Cleanup-Self {
 }
 
 $mySid = (Get-Process -Id $PID).SessionId
-$findTargets = {
+$appRootPrefix = ''
+if ($exe) {
+    $appRootPrefix = (Split-Path -Parent $exe).TrimEnd('\\') + '\\'
+} elseif ($installDir) {
+    $appRootPrefix = $installDir.TrimEnd('\\') + '\\'
+}
+
+$findWindowedTargets = {
+    @(Get-Process -Name 'Antigravity' -ErrorAction SilentlyContinue | Where-Object {
+        $_.SessionId -eq $mySid -and $_.MainWindowHandle -ne 0
+    })
+}
+
+$findAllTargets = {
     @(Get-Process -Name 'Antigravity' -ErrorAction SilentlyContinue | Where-Object {
         $_.SessionId -eq $mySid
     })
 }
 
-# 1. 温和请求关闭所有同会话 Antigravity 窗口（绝不 -Force 强杀）
-$running = & $findTargets
-if ($running.Count -gt 0) {
-    foreach ($p in $running) {
+$findBackendTargets = {
+    $list = @()
+    $list += Get-Process -Name 'Antigravity' -ErrorAction SilentlyContinue | Where-Object {
+        $_.SessionId -eq $mySid
+    }
+    $list += Get-Process -Name 'language_server*' -ErrorAction SilentlyContinue | Where-Object {
+        if ($_.SessionId -ne $mySid) { return $false }
+        if (-not $appRootPrefix) { return $true }
+        try {
+            $p = $_.Path
+            return [bool]($p -and $p.StartsWith($appRootPrefix, [StringComparison]::OrdinalIgnoreCase))
+        } catch {
+            return $true
+        }
+    }
+    @($list)
+}
+
+# 1. 两阶段安全退出：先温和关闭所有主窗口（绝不强杀带窗口进程），再等待/清理无窗口后台残余（含 language_server*）
+$runningAll = & $findAllTargets
+if ($runningAll.Count -gt 0) {
+    foreach ($p in $runningAll) {
         try { $null = $p.CloseMainWindow() } catch {}
     }
-    $exited = $false
+    $winExited = $false
     for ($i = 0; $i -lt ${maxLoops}; $i++) {
-        if ((& $findTargets).Count -eq 0) {
-            $exited = $true
+        if ((& $findWindowedTargets).Count -eq 0) {
+            $winExited = $true
             break
         }
         Start-Sleep -Milliseconds 250
     }
-    if (-not $exited) {
+    if (-not $winExited) {
         Show-Alert '等待 Antigravity 退出超时（可能有未保存对话框）。请先保存并手动关闭窗口后再重试。'
         Cleanup-Self
         exit 1
+    }
+
+    # 主窗口均已关闭，给后台子进程与 language_server* 最多 4 秒自然退出时间
+    for ($i = 0; $i -lt 16; $i++) {
+        if ((& $findBackendTargets).Count -eq 0) { break }
+        Start-Sleep -Milliseconds 250
+    }
+    $orphans = & $findBackendTargets
+    if ($orphans.Count -gt 0) {
+        foreach ($op in $orphans) {
+            try {
+                if ($op.MainWindowHandle -eq 0) {
+                    Stop-Process -Id $op.Id -Force -ErrorAction SilentlyContinue
+                }
+            } catch {}
+        }
+        for ($i = 0; $i -lt 8; $i++) {
+            if ((& $findBackendTargets).Count -eq 0) { break }
+            Start-Sleep -Milliseconds 250
+        }
     }
 }
 
@@ -170,7 +364,7 @@ localize.patch_plugin_ui(data, report)
     }
 }
 
-# 4. 确保桌面与开始菜单 Antigravity.lnk 保留调试端口参数（保障顶栏胶囊）
+# 4. 仅对直接指向 Antigravity.exe 的标准快捷方式保留调试端口参数（不修改独立代理包装器快捷方式）
 try {
     $wsh = New-Object -ComObject WScript.Shell
     $links = @(
@@ -180,7 +374,8 @@ try {
     foreach ($lnk in $links) {
         if (Test-Path -LiteralPath $lnk) {
             $sc = $wsh.CreateShortcut($lnk)
-            if ($sc.Arguments -notmatch '--remote-debugging-port') {
+            $tName = if ($sc.TargetPath) { [IO.Path]::GetFileName($sc.TargetPath) } else { '' }
+            if ($tName -ieq 'Antigravity.exe' -and $sc.Arguments -notmatch '--remote-debugging-port') {
                 $sc.Arguments = ($sc.Arguments + ' ' + $debugArg).Trim()
                 $sc.Save()
             }
@@ -188,12 +383,105 @@ try {
     }
 } catch {}
 
-# 5. 清理继承环境变量并干净重启 Antigravity
+# 5. 清理继承环境变量并优先通过独立代理干净重启 Antigravity
 foreach ($ev in @('ELECTRON_RUN_AS_NODE', 'ELECTRON_NO_ATTACH_CONSOLE', 'VSCODE_IPC_HOOK', 'CHROME_CRASHPAD_PIPE_NAME')) {
     Remove-Item -Path ('Env:\\' + $ev) -ErrorAction SilentlyContinue
 }
-if ($exe -and (Test-Path -LiteralPath $exe)) {
-    $wd = if ($installDir -and (Test-Path -LiteralPath $installDir)) { $installDir } else { Split-Path -Parent $exe }
+
+function Find-ProxyShortcutFallback {
+    try {
+        $wshLocal = New-Object -ComObject WScript.Shell
+        $roots = @(
+            @{ Path = [Environment]::GetFolderPath('Programs'); Rank = 1 },
+            @{ Path = [Environment]::GetFolderPath('Desktop'); Rank = 2 },
+            @{ Path = [Environment]::GetFolderPath('CommonPrograms'); Rank = 3 },
+            @{ Path = [Environment]::GetFolderPath('CommonDesktopDirectory'); Rank = 4 }
+        )
+        $cands = @()
+        foreach ($r in $roots) {
+            $d = [string]$r.Path
+            if (-not $d -or -not (Test-Path -LiteralPath $d)) { continue }
+            $lnks = @()
+            $lnks += Get-ChildItem -LiteralPath $d -Filter '*Antigravity*.lnk' -File -ErrorAction SilentlyContinue
+            Get-ChildItem -LiteralPath $d -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+                $lnks += Get-ChildItem -LiteralPath $_.FullName -Filter '*Antigravity*.lnk' -File -ErrorAction SilentlyContinue
+            }
+            foreach ($lnk in $lnks) {
+                $bn = $lnk.BaseName
+                if ($bn -notmatch '(独立代理|代理|proxy)' -or $bn -match '(uninstall|卸载)') { continue }
+                $sc = $wshLocal.CreateShortcut($lnk.FullName)
+                $t = ([string]$sc.TargetPath).Trim()
+                $a = ([string]$sc.Arguments).Trim()
+                $w = ([string]$sc.WorkingDirectory).Trim()
+                $validT = $false
+                if ($t -and (Test-Path -LiteralPath $t)) {
+                    $validT = $true
+                    $ms = [regex]::Matches($a, '"([^"]+\\.(?:vbs|ps1|bat|cmd))"')
+                    foreach ($m in $ms) {
+                        if ($m.Groups[1].Value -and -not (Test-Path -LiteralPath $m.Groups[1].Value)) { $validT = $false }
+                    }
+                }
+                $cands += [PSCustomObject]@{
+                    Kind             = if ($validT) { 'shortcut_target' } else { 'shortcut_shell' }
+                    Priority         = if ($validT) { 0 } else { 10 }
+                    RootRank         = [int]$r.Rank
+                    LnkPath          = $lnk.FullName
+                    TargetPath       = if ($validT) { $t } else { '' }
+                    Arguments        = if ($validT) { $a } else { '' }
+                    WorkingDirectory = if ($validT) { $w } else { '' }
+                }
+            }
+        }
+        return ($cands | Sort-Object Priority, RootRank, LnkPath | Select-Object -First 1)
+    } catch {
+        return $null
+    }
+}
+
+$launched = $false
+$wd = if ($installDir -and (Test-Path -LiteralPath $installDir)) { $installDir } elseif ($exe) { Split-Path -Parent $exe } else { '' }
+
+if (-not $proxyKind) {
+    $fb = Find-ProxyShortcutFallback
+    if ($fb) {
+        $proxyKind = $fb.Kind
+        $proxyLnkPath = $fb.LnkPath
+        $proxyTargetPath = $fb.TargetPath
+        $proxyArgs = $fb.Arguments
+        $proxyWorkDir = $fb.WorkingDirectory
+    }
+}
+
+try {
+    if ($proxyKind -eq 'shortcut_target' -and $proxyTargetPath -and (Test-Path -LiteralPath $proxyTargetPath)) {
+        $tFile = [IO.Path]::GetFileName($proxyTargetPath)
+        $launchWd = if ($proxyWorkDir -and (Test-Path -LiteralPath $proxyWorkDir)) { $proxyWorkDir } else { Split-Path -Parent $proxyTargetPath }
+        if ($tFile -ieq 'Antigravity.exe') {
+            $finalArgs = if ($proxyArgs -match '--remote-debugging-port') { $proxyArgs } else { ($proxyArgs + ' ' + $debugArg).Trim() }
+            Start-Process -FilePath $proxyTargetPath -ArgumentList $finalArgs -WorkingDirectory $launchWd
+        } elseif ($proxyArgs) {
+            # 包装器（如 wscript.exe + .vbs）原样启动，严禁追加未知参数
+            Start-Process -FilePath $proxyTargetPath -ArgumentList $proxyArgs -WorkingDirectory $launchWd
+        } else {
+            Start-Process -FilePath $proxyTargetPath -WorkingDirectory $launchWd
+        }
+        $launched = $true
+    } elseif ($proxyKind -eq 'shortcut_shell' -and $proxyLnkPath -and (Test-Path -LiteralPath $proxyLnkPath)) {
+        Start-Process -FilePath $proxyLnkPath
+        $launched = $true
+    } elseif ($proxyKind -eq 'env_proxy' -and $exe -and (Test-Path -LiteralPath $exe)) {
+        if ($proxyEnvHttp) { $env:HTTP_PROXY = $proxyEnvHttp }
+        if ($proxyEnvHttps) { $env:HTTPS_PROXY = $proxyEnvHttps }
+        if ($proxyEnvAll) { $env:ALL_PROXY = $proxyEnvAll }
+        if ($proxyEnvNo) { $env:NO_PROXY = $proxyEnvNo }
+        Start-Process -FilePath $exe -ArgumentList $debugArg -WorkingDirectory $wd
+        $launched = $true
+    }
+} catch {
+    $launched = $false
+}
+
+if (-not $launched -and $exe -and (Test-Path -LiteralPath $exe)) {
     Start-Process -FilePath $exe -ArgumentList $debugArg -WorkingDirectory $wd
 }
 
