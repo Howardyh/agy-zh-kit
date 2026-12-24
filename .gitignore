@@ -1,0 +1,30 @@
+# 严禁提交任何官方二进制主包、备份、构建产物或上游可拉取源码
+*.asar
+*.asar.*
+*.bak
+*.tmp
+*.zip
+*.log
+
+# 运行时与构建临时目录
+_build/
+_stage*/
+_runtime/
+_backup*/
+__pycache__/
+*.pyc
+.dist/
+release_dist/
+
+# 上游原版运行时组件（由脚本自动拉取并校验 SHA-256，不直接混入仓库源码树）
+engine.js
+localize.py
+zh_data.json
+zh_data.orig.json
+build_report.json
+SHA256SUMS.txt
+
+# 系统与编辑器缓存
+.DS_Store
+Thumbs.db
+desktop.ini

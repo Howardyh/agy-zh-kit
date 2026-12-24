@@ -1,0 +1,38 @@
+{
+  "exact": {
+    "Add GitHub Repositories": "添加 GitHub 仓库",
+    "Workspace": "工作区"
+  },
+  "menuMap": {},
+  "regex": [],
+  "staticPatches": {
+    "cablev2.js": [
+      {
+        "find": "title: 'Passkeys',",
+        "replace": "title: '通行密钥',"
+      }
+    ],
+    "remote/remoteManager.js": [
+      {
+        "find": "title: 'SSH connection failed',",
+        "replace": "title: 'SSH 连接失败',"
+      },
+      {
+        "find": "title: 'Could not restart the SSH server',",
+        "replace": "title: '无法重启 SSH 服务器',"
+      },
+      {
+        "find": "title: 'Microphone access',",
+        "replace": "title: '麦克风访问权限',"
+      },
+      {
+        "find": "title: 'Shared home directory',",
+        "replace": "title: '共享主目录',"
+      },
+      {
+        "find": "title: 'Restart SSH server',",
+        "replace": "title: '重启 SSH 服务器',"
+      }
+    ]
+  }
+}
