@@ -285,8 +285,12 @@ if (-not $SkipRelease) {
 
     Write-Host "[SYNC 4/4] 正在同步 GitHub Release v$AppVersion ..."
     $isLatest = ($AppVersion -eq $latestEntry.appVersion)
-    & $GhExe release view "v$AppVersion" -R $history.repo *> $null
-    if ($LASTEXITCODE -eq 0) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $null = & $GhExe release view "v$AppVersion" -R $history.repo 2>&1
+    $relExists = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = $prevEap
+    if ($relExists) {
         & $GhExe release edit "v$AppVersion" -R $history.repo --title "v$AppVersion · 适配 Antigravity $AppVersion" --notes-file $notesFile
         & $GhExe release upload "v$AppVersion" -R $history.repo --clobber @assets
     } else {
