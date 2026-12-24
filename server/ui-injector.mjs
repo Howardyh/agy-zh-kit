@@ -40,16 +40,15 @@ function injectedClient(bundleVersion, initialState) {
         ts: Date.now(),
         seq: Math.random().toString(36).slice(2, 9),
       });
+      state.queue.push(msg);
+      if (state.queue.length > 20) state.queue.shift();
       if (typeof window.__agyZhKitBridge === 'function') {
         try {
           window.__agyZhKitBridge(msg);
-          return;
         } catch {
-          // 绑定临时不可用时回退队列
+          // 队列兜底确保不丢指令
         }
       }
-      state.queue.push(msg);
-      if (state.queue.length > 20) state.queue.shift();
     }
 
     window.__AGYZhKitDrainQueue = () => {

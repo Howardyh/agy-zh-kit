@@ -368,7 +368,7 @@ function holdsLease() {
 
 export async function startZhDaemon() {
   const pluginVersion = readPluginVersion();
-  const bundleVersion = `${pluginVersion}-ui2`;
+  const bundleVersion = `${pluginVersion}-ui5`;
   const settings = loadSettings();
   const maintainerRepo = resolveMaintainerRepoDir();
   const paths = resolveInstallPaths();
@@ -384,10 +384,12 @@ export async function startZhDaemon() {
   let syncingGithub = false;
   let statusMessage = '';
   let noCdpStreak = 0;
+  let tickInFlight = false;
   let cachedAsarKey = '';
   let cachedAsarSha = '';
   let cachedReportMtime = -1;
   let cachedReport = null;
+  const handledSeqs = new Set();
 
   const sessions = new Map(); // wsUrl -> { ws, seq, pending, ready }
 
@@ -463,7 +465,7 @@ export async function startZhDaemon() {
     const expr = `window.__AGYZhKitUpdate?.(${JSON.stringify(state)})`;
     for (const sess of sessions.values()) {
       if (sess.ws.readyState === WebSocket.OPEN) {
-        sendCdp(sess, 'Runtime.evaluate', { expression, returnByValue: false });
+        sendCdp(sess, 'Runtime.evaluate', { expression: expr, returnByValue: false });
       }
     }
   }
@@ -672,6 +674,15 @@ export async function startZhDaemon() {
     } catch {
       return;
     }
+    const dedupKey = req?.seq ? `${req.seq}:${req.ts || ''}` : '';
+    if (dedupKey) {
+      if (handledSeqs.has(dedupKey)) return;
+      handledSeqs.add(dedupKey);
+      if (handledSeqs.size > 100) {
+        const first = handledSeqs.values().next().value;
+        handledSeqs.delete(first);
+      }
+    }
     const action = req?.action;
     if (action === 'repatch_and_relaunch') {
       await runRepatchAndRelaunch();
@@ -772,65 +783,75 @@ export async function startZhDaemon() {
   }
 
   async function tick() {
-    if (shuttingDown) return;
-    if (!(await tryAcquireOrRenewLease(bundleVersion))) return;
-    const pages = await listMainPages();
-    const aliveUrls = new Set(pages.map((p) => p.webSocketDebuggerUrl));
-    for (const [url, sess] of sessions.entries()) {
-      if (!aliveUrls.has(url)) {
-        try {
-          sess.ws.close();
-        } catch {
-          // 忽略
-        }
-        sessions.delete(url);
-      }
-    }
-
-    const st = buildUiState();
-
-    if (pages.length === 0) {
-      noCdpStreak += 1;
-      if (!st.isLocalized && settings.autoMode !== 'manual' && !building && !busy) {
-        if (!st.prebuildReady) {
-          void runPrebuild().then(() => {
-            if (noCdpStreak >= 2) void maybePromptNoCdpSelfHeal(buildUiState());
-          });
-        } else if (noCdpStreak >= 2) {
-          void maybePromptNoCdpSelfHeal(st);
+    if (shuttingDown || tickInFlight) return;
+    tickInFlight = true;
+    try {
+      if (!(await tryAcquireOrRenewLease(bundleVersion))) return;
+      const pages = await listMainPages();
+      const aliveUrls = new Set(pages.map((p) => p.webSocketDebuggerUrl));
+      for (const [url, sess] of sessions.entries()) {
+        if (!aliveUrls.has(url)) {
+          try {
+            sess.ws.close();
+          } catch {
+            // 忽略
+          }
+          sessions.delete(url);
         }
       }
-      return;
-    }
 
-    noCdpStreak = 0;
-    for (const page of pages) {
-      const sess = ensureSession(page.webSocketDebuggerUrl);
-      if (!sess || !sess.ready || sess.ws.readyState !== WebSocket.OPEN) continue;
-      const probe = await sendCdp(sess, 'Runtime.evaluate', {
-        expression: `({ ver: window.__AGYZhKitState?.version || '', q: window.__AGYZhKitDrainQueue?.() || [] })`,
-        returnByValue: true,
-      });
-      const val = probe?.result?.result?.value;
-      if (Array.isArray(val?.q)) {
-        for (const item of val.q) void handleAction(item);
+      const st = buildUiState();
+
+      if (pages.length === 0) {
+        noCdpStreak += 1;
+        if (!st.isLocalized && settings.autoMode !== 'manual' && !building && !busy) {
+          if (!st.prebuildReady) {
+            void runPrebuild().then(() => {
+              if (noCdpStreak >= 2) void maybePromptNoCdpSelfHeal(buildUiState());
+            });
+          } else if (noCdpStreak >= 2) {
+            void maybePromptNoCdpSelfHeal(st);
+          }
+        }
+        return;
       }
-      if (val?.ver !== bundleVersion) {
-        await sendCdp(sess, 'Runtime.addBinding', { name: BINDING_NAME });
-        await sendCdp(sess, 'Runtime.evaluate', {
-          expression: buildInjectedUiScript(bundleVersion, st),
+
+      noCdpStreak = 0;
+      for (const page of pages) {
+        const sess = ensureSession(page.webSocketDebuggerUrl);
+        if (!sess || !sess.ready || sess.ws.readyState !== WebSocket.OPEN) continue;
+        // 同时从页面读取兜底队列与实时版本
+        const probe = await sendCdp(sess, 'Runtime.evaluate', {
+          expression: `({ ver: window.__AGYZhKitState?.version || '', q: window.__AGYZhKitDrainQueue?.() || [] })`,
           returnByValue: true,
         });
-      } else {
-        await sendCdp(sess, 'Runtime.evaluate', {
-          expression: `window.__AGYZhKitUpdate?.(${JSON.stringify(st)})`,
-          returnByValue: false,
-        });
+        const val = probe?.result?.result?.value;
+        if (Array.isArray(val?.q)) {
+          for (const item of val.q) {
+            await handleAction(item);
+          }
+        }
+        const latestSt = buildUiState();
+        if (val?.ver !== bundleVersion) {
+          await sendCdp(sess, 'Runtime.addBinding', { name: BINDING_NAME });
+          await sendCdp(sess, 'Runtime.evaluate', {
+            expression: buildInjectedUiScript(bundleVersion, latestSt),
+            returnByValue: true,
+          });
+        } else {
+          await sendCdp(sess, 'Runtime.evaluate', {
+            expression: `window.__AGYZhKitUpdate?.(${JSON.stringify(latestSt)})`,
+            returnByValue: false,
+          });
+        }
       }
-    }
 
-    if (!st.isLocalized && !st.prebuildReady && !building && settings.autoMode !== 'manual') {
-      void runPrebuild();
+      const postSt = buildUiState();
+      if (!postSt.isLocalized && !postSt.prebuildReady && !building && settings.autoMode !== 'manual') {
+        void runPrebuild();
+      }
+    } finally {
+      tickInFlight = false;
     }
   }
 
