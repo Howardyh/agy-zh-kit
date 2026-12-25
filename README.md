@@ -2,7 +2,7 @@
   <img src="./assets/logo.svg" width="64" height="64" alt="AGY ZH Kit Logo" />
 </p>
 
-# AGY ZH Kit · Google Antigravity 自适应简体中文重汉化插件
+# [已归档] AGY ZH Kit · Google Antigravity 自适应简体中文重汉化插件
 
 <!-- AUTO_BADGES_START -->
 [![Antigravity](https://img.shields.io/badge/Antigravity-2.43.1-2563EB.svg)](./versions/history.json)
@@ -10,6 +10,13 @@
 [![Topbar Guard](https://img.shields.io/badge/%E9%A1%B6%E6%A0%8F%E8%83%B6%E5%9B%8A%E9%98%B2%E8%AF%AF%E7%BF%BB-%E5%B7%B2%E5%90%AF%E7%94%A8-0EA5E9.svg)](#%E8%A7%A3%E5%86%B3%E4%BB%80%E4%B9%88%E7%97%9B%E7%82%B9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-18181B.svg)](./LICENSE)
 <!-- AUTO_BADGES_END -->
+
+> [!IMPORTANT]
+> **📢 归档停止维护公告（2026-12-25）：Google Antigravity 官方现已原生提供简体中文！**
+>
+> 随着官方客户端正式内置中文支持，本第三方汉化项目已完成历史过渡使命并转为**只读归档（Archived）**，不再更新维护。
+> - **新用户**：请直接下载/升级至最新版 Google Antigravity 使用官方内置中文，无需安装本套件。
+> - **老用户迁移官方中文**：若此前安装过本汉化补丁，请先通过设置页「还原英文」或运行 `一键还原原版.bat` 恢复纯净官方主包，随后删除 `%USERPROFILE%\.gemini\config\plugins\agy-zh-kit` 插件目录即可无缝切换至官方原生中文。
 
 > **每次 Antigravity 官方一更新，中文界面又变回全英文？还要手动退出客户端去找 `.bat` 双击？顶栏监控胶囊里的 `3.5s` 被误翻成 `3。5s`？**
 >
